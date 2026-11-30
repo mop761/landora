@@ -65,7 +65,8 @@ class LandingRenderer
     {
         $elements = array_values(array_filter($s['elements'] ?? [], 'is_array'));
 
-        // Compatibilidad con diseños antiguos (disposición "en fila" sin columnas).
+        // Compatibilidad con diseños antiguos (disposición "en fila" sin columnas):
+        // cada elemento pasa a su propia columna, hasta un máximo de tres.
         if (! isset($s['cols'])) {
             if (($s['dir'] ?? 'column') === 'row') {
                 $s['cols'] = max(1, min(3, count($elements)));
@@ -78,51 +79,82 @@ class LandingRenderer
         }
 
         $cols   = self::num($s['cols'], 1, 3);
-        $bg     = self::color($s['bg'] ?? '#ffffff');
-        $padY   = self::num($s['padY'] ?? 44, 0, 300);
         $gap    = self::num($s['gap'] ?? 16, 0, 120);
         $colGap = self::num($s['colGap'] ?? 40, 0, 200);
         $valign = self::pick($s['valign'] ?? 'start', ['start', 'center', 'end'], 'start');
 
-        // Ancho del contenido: completo, en px o en %.
-        $mode = self::pick($s['widthMode'] ?? 'px', ['full', 'px', 'pct'], 'px');
-        if ($mode === 'full') {
-            $width = 'width:100%;';
-        } elseif ($mode === 'pct') {
-            $width = 'width:' . self::num($s['widthVal'] ?? 90, 10, 100) . '%;';
-        } else {
-            $width = 'width:100%;max-width:' . self::num($s['widthVal'] ?? ($s['max'] ?? 960), 240, 2400) . 'px;';
-        }
-
-        // Fondo a todo el ancho: color y, si hay, imagen. La "visibilidad" de la imagen
-        // se consigue poniendo encima una capa del color de fondo semitransparente.
-        $style = 'background-color:' . $bg . ';padding:' . $padY . 'px 24px;';
-        $img = self::cssUrl($s['bgImg'] ?? '');
-        if ($img !== '') {
-            $visible = self::num($s['imgOp'] ?? 100, 0, 100);
-            $capa = self::hexToRgba($bg, 1 - $visible / 100);
-            $size = self::pick($s['bgSize'] ?? 'cover', ['cover', 'contain', 'auto'], 'cover');
-            $pos  = self::pick($s['bgPos'] ?? 'center', ['center', 'top', 'bottom'], 'center');
-            $style .= 'background-image:linear-gradient(' . $capa . ',' . $capa . "),url('" . $img . "');"
-                . 'background-size:' . $size . ';background-position:' . $pos . ';background-repeat:no-repeat;';
-        }
-
+        // Rejilla de columnas, centrada y con el ancho elegido.
         $grid = 'display:grid;gap:' . $colGap . 'px;align-items:' . $valign . ';margin:0 auto;'
-            . 'grid-template-columns:' . self::gridCols($cols, $s['ratio'] ?? '1-1') . ';' . $width;
+            . 'grid-template-columns:' . self::gridCols($cols, $s['ratio'] ?? '1-1') . ';'
+            . self::contentWidth($s);
 
-        // Cada columna recibe, en orden, los elementos que tienen su número de columna.
+        return '<section style="' . self::sectionStyle($s) . '">'
+            . '<div class="lnd-cols" style="' . $grid . '">' . self::renderColumns($elements, $cols, $gap) . '</div>'
+            . '</section>';
+    }
+
+    /**
+     * Estilo de la sección: color de fondo, espaciado vertical y, si hay, imagen de fondo.
+     * La "visibilidad" de la imagen se consigue poniendo encima una capa del color de fondo
+     * semitransparente.
+     */
+    private static function sectionStyle(array $s): string
+    {
+        $bg   = self::color($s['bg'] ?? '#ffffff');
+        $padY = self::num($s['padY'] ?? 44, 0, 300);
+        $style = 'background-color:' . $bg . ';padding:' . $padY . 'px 24px;';
+
+        $img = self::cssUrl($s['bgImg'] ?? '');
+        if ($img === '') {
+            return $style;
+        }
+
+        $visible = self::num($s['imgOp'] ?? 100, 0, 100);
+        $capa = self::hexToRgba($bg, 1 - $visible / 100);
+        $size = self::pick($s['bgSize'] ?? 'cover', ['cover', 'contain', 'auto'], 'cover');
+        $pos  = self::pick($s['bgPos'] ?? 'center', ['center', 'top', 'bottom'], 'center');
+
+        return $style
+            . 'background-image:linear-gradient(' . $capa . ',' . $capa . "),url('" . $img . "');"
+            . 'background-size:' . $size . ';background-position:' . $pos . ';background-repeat:no-repeat;';
+    }
+
+    /** Ancho del contenido de la sección: completo, en píxeles o en porcentaje. */
+    private static function contentWidth(array $s): string
+    {
+        $mode = self::pick($s['widthMode'] ?? 'px', ['full', 'px', 'pct'], 'px');
+
+        if ($mode === 'full') {
+            return 'width:100%;';
+        }
+        if ($mode === 'pct') {
+            return 'width:' . self::num($s['widthVal'] ?? 90, 10, 100) . '%;';
+        }
+
+        // En píxeles (los diseños antiguos guardaban este valor como "max").
+        $px = self::num($s['widthVal'] ?? ($s['max'] ?? 960), 240, 2400);
+
+        return 'width:100%;max-width:' . $px . 'px;';
+    }
+
+    /** Cada columna recibe, en orden, los elementos que tienen su número de columna. */
+    private static function renderColumns(array $elements, int $cols, int $gap): string
+    {
         $html = '';
+
         for ($c = 0; $c < $cols; $c++) {
             $col = '';
             foreach ($elements as $el) {
-                if (min(self::num($el['col'] ?? 0, 0, 2), $cols - 1) === $c) {
+                // Si un elemento apunta a una columna que no existe, va a la última.
+                $suColumna = min(self::num($el['col'] ?? 0, 0, 2), $cols - 1);
+                if ($suColumna === $c) {
                     $col .= self::renderElement($el);
                 }
             }
             $html .= '<div style="display:flex;flex-direction:column;gap:' . $gap . 'px;min-width:0">' . $col . '</div>';
         }
 
-        return '<section style="' . $style . '"><div class="lnd-cols" style="' . $grid . '">' . $html . '</div></section>';
+        return $html;
     }
 
     /* ------------------------------------------------------------------ */
@@ -247,12 +279,17 @@ class LandingRenderer
             . 'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"';
 
         // Solo se usa el identificador del vídeo: nunca se pega la URL tal cual en el iframe.
-        if (($id = self::youtubeId($src)) !== '') {
-            $media = '<iframe src="https://www.youtube-nocookie.com/embed/' . $id . '" title="Vídeo" ' . $iframe . '></iframe>';
-        } elseif (($id = self::vimeoId($src)) !== '') {
-            $media = '<iframe src="https://player.vimeo.com/video/' . $id . '" title="Vídeo" ' . $iframe . '></iframe>';
-        } elseif (preg_match('/\.(mp4|webm)(\?.*)?$/i', $src) && self::url($src) !== '#') {
-            $media = '<video src="' . self::url($src) . '" controls preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>';
+        $youtube = self::youtubeId($src);
+        $vimeo = self::vimeoId($src);
+        $esArchivo = preg_match('/\.(mp4|webm)(\?.*)?$/i', $src) && self::url($src) !== '#';
+
+        if ($youtube !== '') {
+            $media = '<iframe src="https://www.youtube-nocookie.com/embed/' . $youtube . '" title="Vídeo" ' . $iframe . '></iframe>';
+        } elseif ($vimeo !== '') {
+            $media = '<iframe src="https://player.vimeo.com/video/' . $vimeo . '" title="Vídeo" ' . $iframe . '></iframe>';
+        } elseif ($esArchivo) {
+            $media = '<video src="' . self::url($src) . '" controls preload="metadata" '
+                . 'style="width:100%;height:100%;object-fit:cover"></video>';
         } else {
             return ''; // sin una URL de vídeo válida no se muestra nada
         }
@@ -265,37 +302,14 @@ class LandingRenderer
 
     private static function renderForm(array $el): string
     {
-        $align       = self::align($el['align'] ?? 'center');
-        $submitLabel = self::esc($el['submitLabel'] ?? 'Enviar');
-        $buttonBg    = self::color($el['buttonBg'] ?? '#3B82F6');
-        $buttonColor = self::color($el['buttonColor'] ?? '#ffffff');
-        $margin      = $align === 'center' ? '0 auto' : '0';
-        $width       = self::num($el['width'] ?? 420, 200, 1200);
-        $labelColor  = self::color($el['labelColor'] ?? '#334155');
-        $formBg      = self::optColor($el['formBg'] ?? '');
-        $borderW     = self::num($el['borderWidth'] ?? 0, 0, 10);
-        $borderC     = self::color($el['borderColor'] ?? '#cbd5e1');
-        $radius      = self::num($el['formRadius'] ?? 8, 0, 40);
-        $pad         = self::num($el['formPad'] ?? 0, 0, 80);
-        $styles      = 'width:100%;max-width:' . $width . 'px;margin:' . $margin . ';display:flex;flex-direction:column;gap:10px;'
-            . 'border-radius:' . $radius . 'px;padding:' . $pad . 'px;'
-            . ($formBg !== '' ? 'background:' . $formBg . ';' : '')
-            . ($borderW > 0 ? 'border:' . $borderW . 'px solid ' . $borderC . ';' : '');
+        $labelColor = self::color($el['labelColor'] ?? '#334155');
+        $styles = self::formStyle($el);
 
         // Si tenemos la URL de envío, el formulario es real (POST con token CSRF).
         // Si no (p. ej. una previsualización sin contexto), se muestra pero no envía.
         if (self::$formAction !== '') {
             $html = '<form method="POST" action="' . self::esc(self::$formAction) . '" style="' . $styles . '">'
-                . '<input type="hidden" name="_token" value="' . self::esc(self::$csrf) . '">';
-            // Campo trampa antispam (honeypot): fuera de la pantalla y oculto a lectores de
-            // pantalla. Una persona no lo rellena; si llega con valor, el servidor descarta el envío.
-            $html .= '<div style="position:absolute;left:-9999px" aria-hidden="true">'
-                . '<input type="text" name="_web" tabindex="-1" autocomplete="off"></div>';
-            foreach (['source', 'medium', 'campaign'] as $clave) {
-                if (! empty(self::$utm[$clave]) && is_string(self::$utm[$clave])) {
-                    $html .= '<input type="hidden" name="_utm_' . $clave . '" value="' . self::esc(self::$utm[$clave]) . '">';
-                }
-            }
+                . self::hiddenFields();
         } else {
             $html = '<form onsubmit="return false" style="' . $styles . '">';
         }
@@ -312,17 +326,67 @@ class LandingRenderer
                 . nl2br(self::esc($intro)) . '</p>';
         }
 
+        // Los campos que el usuario ha definido en el editor.
         foreach (($el['fields'] ?? []) as $f) {
             if (is_array($f)) {
                 $html .= self::renderField($f, $labelColor);
             }
         }
 
+        // Botón de envío.
+        $buttonBg    = self::color($el['buttonBg'] ?? '#3B82F6');
+        $buttonColor = self::color($el['buttonColor'] ?? '#ffffff');
         $btn = 'background:' . $buttonBg . ';color:' . $buttonColor . ';border:0;border-radius:8px;'
             . 'padding:12px 18px;font-weight:700;font-size:15px;cursor:pointer;margin-top:4px;';
-        $html .= '<button type="submit" style="' . $btn . '">' . $submitLabel . '</button>';
+        $html .= '<button type="submit" style="' . $btn . '">' . self::esc($el['submitLabel'] ?? 'Enviar') . '</button>';
 
         return $html . '</form>';
+    }
+
+    /** Estilo de la caja del formulario: ancho, alineación, relleno, fondo y borde. */
+    private static function formStyle(array $el): string
+    {
+        $align  = self::align($el['align'] ?? 'center');
+        $margin = $align === 'center' ? '0 auto' : '0';
+        $width  = self::num($el['width'] ?? 420, 200, 1200);
+        $radius = self::num($el['formRadius'] ?? 8, 0, 40);
+        $pad    = self::num($el['formPad'] ?? 0, 0, 80);
+
+        $styles = 'width:100%;max-width:' . $width . 'px;margin:' . $margin . ';'
+            . 'display:flex;flex-direction:column;gap:10px;'
+            . 'border-radius:' . $radius . 'px;padding:' . $pad . 'px;';
+
+        // Fondo y borde, solo si el usuario los ha activado.
+        $formBg = self::optColor($el['formBg'] ?? '');
+        if ($formBg !== '') {
+            $styles .= 'background:' . $formBg . ';';
+        }
+        $borderW = self::num($el['borderWidth'] ?? 0, 0, 10);
+        if ($borderW > 0) {
+            $styles .= 'border:' . $borderW . 'px solid ' . self::color($el['borderColor'] ?? '#cbd5e1') . ';';
+        }
+
+        return $styles;
+    }
+
+    /** Campos ocultos del formulario real: token CSRF, campo trampa y UTM de la visita. */
+    private static function hiddenFields(): string
+    {
+        $html = '<input type="hidden" name="_token" value="' . self::esc(self::$csrf) . '">';
+
+        // Campo trampa antispam (honeypot): fuera de la pantalla y oculto a lectores de
+        // pantalla. Una persona no lo rellena; si llega con valor, el servidor descarta el envío.
+        $html .= '<div style="position:absolute;left:-9999px" aria-hidden="true">'
+            . '<input type="text" name="_web" tabindex="-1" autocomplete="off"></div>';
+
+        // UTM de la visita, para saber de qué campaña llega el lead.
+        foreach (['source', 'medium', 'campaign'] as $clave) {
+            if (! empty(self::$utm[$clave]) && is_string(self::$utm[$clave])) {
+                $html .= '<input type="hidden" name="_utm_' . $clave . '" value="' . self::esc(self::$utm[$clave]) . '">';
+            }
+        }
+
+        return $html;
     }
 
     private static function renderField(array $f, string $labelColor = '#334155'): string
@@ -332,37 +396,50 @@ class LandingRenderer
         $required = ! empty($f['required']);
         $type     = self::pick($f['type'] ?? 'text', ['text', 'email', 'tel', 'checkbox', 'select', 'pais'], 'text');
 
+        // Si es obligatorio: atributo "required" en el campo y asterisco en la etiqueta.
+        $requiredAttr = $required ? ' required' : '';
+        $asterisco    = $required ? ' *' : '';
+
         // id del campo: une cada etiqueta con su campo (accesibilidad: al pulsar la etiqueta
         // se activa el campo y los lectores de pantalla leen la etiqueta correcta).
         $id = 'campo-' . $name;
 
+        // Casilla: la etiqueta envuelve a la casilla y el texto va a su derecha.
         if ($type === 'checkbox') {
-            return '<label for="' . $id . '" style="display:flex;align-items:center;gap:8px;font-size:13px;color:' . $labelColor . '">'
-                . '<input type="checkbox" id="' . $id . '" name="' . $name . '"' . ($required ? ' required' : '') . '>'
-                . $label . ($required ? ' *' : '') . '</label>';
+            $estilo = 'display:flex;align-items:center;gap:8px;font-size:13px;color:' . $labelColor;
+
+            return '<label for="' . $id . '" style="' . $estilo . '">'
+                . '<input type="checkbox" id="' . $id . '" name="' . $name . '"' . $requiredAttr . '>'
+                . $label . $asterisco . '</label>';
         }
 
-        $labelHtml = '<label for="' . $id . '" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;color:' . $labelColor . '">'
-            . $label . ($required ? ' *' : '') . '</label>';
+        $estiloLabel = 'display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;color:' . $labelColor;
+        $labelHtml = '<label for="' . $id . '" style="' . $estiloLabel . '">' . $label . $asterisco . '</label>';
+        $estiloCampo = 'width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font:inherit';
 
         // Desplegable: "pais" usa la lista de países del servidor; "select" usa las
         // opciones que el usuario escribió (una por línea).
         if ($type === 'select' || $type === 'pais') {
-            $opciones = $type === 'pais' ? Countries::options() : self::optionList($f['options'] ?? '');
+            if ($type === 'pais') {
+                $opciones = Countries::options();
+            } else {
+                $opciones = self::optionList($f['options'] ?? '');
+            }
+
+            // La primera opción, vacía, muestra la etiqueta como texto de ayuda.
             $html = '<option value="">' . $label . '</option>';
             foreach ($opciones as $o) {
                 $html .= '<option value="' . self::esc($o) . '">' . self::esc($o) . '</option>';
             }
-            $select = '<select id="' . $id . '" name="' . $name . '"' . ($required ? ' required' : '')
-                . ' style="width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:#fff">'
-                . $html . '</select>';
+            $select = '<select id="' . $id . '" name="' . $name . '"' . $requiredAttr
+                . ' style="' . $estiloCampo . ';background:#fff">' . $html . '</select>';
 
             return '<div>' . $labelHtml . $select . '</div>';
         }
 
+        // Resto de campos: texto, email o teléfono.
         $input = '<input type="' . $type . '" id="' . $id . '" name="' . $name . '" placeholder="' . $label . '"'
-            . ($required ? ' required' : '')
-            . ' style="width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font:inherit">';
+            . $requiredAttr . ' style="' . $estiloCampo . '">';
 
         return '<div>' . $labelHtml . $input . '</div>';
     }
