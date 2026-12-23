@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Landing;
 use App\Models\Lead;
 use App\Support\LandingRenderer;
+use App\Support\LayoutRules;
 use App\Support\LeadFields;
 use App\Support\Slugs;
 use App\Support\VisitTracker;
@@ -76,11 +77,14 @@ class LandingController extends Controller
     {
         abort_unless($landing->user_id === auth()->id(), 403);
 
-        $data = $request->validate([
-            'layout' => ['nullable', 'array'],
-        ]);
+        // Se comprueba la estructura del diseño antes de guardarlo (LayoutRules): secciones,
+        // columnas, tipos de elemento y campos del formulario. Si algo no encaja, Laravel
+        // responde con un error 422 y no se guarda nada.
+        $request->validate(LayoutRules::reglas(), LayoutRules::MENSAJES);
 
-        $landing->update(['layout' => $data['layout'] ?? []]);
+        // Se guarda el diseño completo. (validate() devolvería solo los datos que tienen
+        // una regla, y se perderían textos, colores, tamaños… que no se validan uno a uno.)
+        $landing->update(['layout' => $request->input('layout') ?? []]);
 
         return response()->json(['ok' => true]);
     }
