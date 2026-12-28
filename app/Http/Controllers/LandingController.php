@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Landing;
 use App\Models\Lead;
 use App\Support\LandingRenderer;
+use App\Support\LandingXml;
 use App\Support\LayoutRules;
 use App\Support\LeadFields;
 use App\Support\Slugs;
@@ -12,8 +13,10 @@ use App\Support\VisitTracker;
 use App\Support\WebhookSender;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 
 class LandingController extends Controller
 {
@@ -266,6 +269,82 @@ class LandingController extends Controller
         $leads = $landing->leads()->with('latestDelivery')->latest()->get();
 
         return view('landings.leads', compact('landing', 'leads'));
+    }
+
+    /**
+     * Elimina un lead (solo el propietario de su landing). Permite atender la petición de
+     * una persona que pide que se borren sus datos. Sus envíos al webhook se borran con él
+     * (clave foránea con ON DELETE CASCADE).
+     */
+    public function destroyLead(Lead $lead)
+    {
+        $landing = $lead->landing;
+        abort_unless($landing->user_id === auth()->id(), 403);
+
+        $lead->delete();
+
+        return redirect()->route('landings.leads', $landing)->with('ok', 'Lead eliminado.');
+    }
+
+    /**
+     * Descarga el diseño de la landing en un archivo XML (solo su propietario).
+     */
+    public function exportXml(Landing $landing)
+    {
+        abort_unless($landing->user_id === auth()->id(), 403);
+
+        $xml = LandingXml::exportar($landing->name, $landing->layout);
+
+        // "attachment" hace que el navegador lo descargue como archivo en vez de mostrarlo.
+        return response($xml, 200, [
+            'Content-Type' => 'application/xml; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $landing->slug . '.xml"',
+        ]);
+    }
+
+    /**
+     * Crea una landing nueva (en borrador) a partir de un archivo XML exportado por Landora.
+     */
+    public function importXml(Request $request)
+    {
+        $request->validate([
+            'xml' => ['required', 'file', 'extensions:xml', 'max:1024'],
+        ], [
+            'xml.required' => 'Elige un archivo XML para importar.',
+            'xml.extensions' => 'El archivo tiene que ser .xml.',
+            'xml.max' => 'El archivo no puede ocupar más de 1 MB.',
+        ]);
+
+        try {
+            $datos = LandingXml::importar((string) file_get_contents($request->file('xml')->getRealPath()));
+        } catch (InvalidArgumentException $e) {
+            return back()->withErrors(['xml' => $e->getMessage()]);
+        }
+
+        // El diseño importado pasa por las mismas reglas que al guardarlo desde el editor.
+        $validador = Validator::make(['layout' => $datos['layout']], LayoutRules::reglas(), LayoutRules::MENSAJES);
+        if ($validador->fails()) {
+            return back()->withErrors(['xml' => $validador->errors()->first()]);
+        }
+
+        try {
+            Landing::create([
+                'user_id' => auth()->id(),
+                'name' => $datos['name'],
+                'slug' => Slugs::unico($datos['name']),
+                'status' => 'draft',
+                'layout' => $datos['layout'],
+            ]);
+        } catch (QueryException $e) {
+            // Otra petición ha ocupado el slug justo a la vez: se pide repetir.
+            if (! Slugs::esDuplicado($e)) {
+                throw $e;
+            }
+
+            return back()->withErrors(['xml' => 'No se pudo crear la landing. Inténtalo de nuevo.']);
+        }
+
+        return redirect()->route('landings.index')->with('ok', 'Landing importada en borrador: ' . $datos['name']);
     }
 
     /**

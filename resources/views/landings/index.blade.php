@@ -17,6 +17,14 @@
         <button type="submit" class="btn-sm">Crear</button>
     </form>
     @error('name')<p class="err">{{ $message }}</p>@enderror
+
+    <h2 style="margin-top:20px">Importar desde XML</h2>
+    <form method="POST" action="{{ route('landings.import') }}" enctype="multipart/form-data" class="inline-form">
+        @csrf
+        <input type="file" name="xml" accept=".xml" required>
+        <button type="submit" class="btn-sm">Importar</button>
+    </form>
+    @error('xml')<p class="err">{{ $message }}</p>@enderror
 </div>
 
 <div class="card">
@@ -57,6 +65,7 @@
                                 <a class="btn-ghost" href="{{ route('landings.settings', $landing) }}">Ajustes</a>
                                 <a class="btn-ghost" href="{{ route('landings.analytics', $landing) }}">Analítica</a>
                                 <a class="btn-ghost" href="{{ route('landings.webhook', $landing) }}" title="Webhook">Webhook{{ $landing->webhook_url ? ' ✓' : '' }}</a>
+                                <a class="btn-ghost" href="{{ route('landings.export', $landing) }}" title="Descargar el diseño en XML">XML</a>
                                 <form method="POST" action="{{ route('landings.publish', $landing) }}">
                                     @csrf
                                     <button type="submit" class="btn-sm">{{ $landing->status === 'published' ? 'Despublicar' : 'Publicar' }}</button>

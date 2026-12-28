@@ -36,6 +36,8 @@ Route::middleware('auth')->group(function () {
     // Gestión de landings.
     Route::get('/landings', [LandingController::class, 'index'])->name('landings.index');
     Route::post('/landings', [LandingController::class, 'store'])->name('landings.store');
+    Route::post('/landings/import', [LandingController::class, 'importXml'])->name('landings.import');
+    Route::get('/landings/{landing}/export', [LandingController::class, 'exportXml'])->name('landings.export');
     Route::get('/landings/{landing}/editor', [LandingController::class, 'edit'])->name('landings.editor');
     Route::put('/landings/{landing}/layout', [LandingController::class, 'updateLayout'])->name('landings.layout');
     Route::get('/landings/{landing}/settings', [LandingController::class, 'settings'])->name('landings.settings');
@@ -44,6 +46,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/landings/{landing}/leads', [LandingController::class, 'leads'])->name('landings.leads');
     Route::get('/landings/{landing}/analytics', [AnalyticsController::class, 'landing'])->name('landings.analytics');
     Route::delete('/landings/{landing}', [LandingController::class, 'destroy'])->name('landings.destroy');
+    Route::delete('/leads/{lead}', [LandingController::class, 'destroyLead'])->name('leads.destroy');
 
     // Webhook de cada landing: configuración, prueba y reintentos.
     Route::get('/landings/{landing}/webhook', [WebhookController::class, 'edit'])->name('landings.webhook');
